@@ -10,6 +10,7 @@
 #include <vector>
 #include <map>
 #include <functional>
+#include <algorithm>
 
 #include <sstream>
 #include <iomanip>
