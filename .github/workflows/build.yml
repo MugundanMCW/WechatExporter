@@ -17,24 +17,24 @@ jobs:
       - name: Set up vcpkg
         shell: pwsh
         run: |
-          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP\vcpkg"
+          git clone https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP\vcpkg"
           & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
           "WX_VCPKG=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
-          # Release-only, dynamic-library triplet for ARM64 (the x64 build uses the same dynamic layout)
+          # Release-only, static-library triplet for ARM64 (the projects link the libraries statically with the static CRT)
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\triplets" | Out-Null
           @"
           set(VCPKG_TARGET_ARCHITECTURE arm64)
-          set(VCPKG_CRT_LINKAGE dynamic)
-          set(VCPKG_LIBRARY_LINKAGE dynamic)
+          set(VCPKG_CRT_LINKAGE static)
+          set(VCPKG_LIBRARY_LINKAGE static)
           set(VCPKG_BUILD_TYPE release)
-          "@ | Set-Content "$env:RUNNER_TEMP\triplets\arm64-windows-release.cmake"
+          "@ | Set-Content "$env:RUNNER_TEMP\triplets\arm64-windows-static-release.cmake"
 
       - name: Restore vcpkg binary cache
         id: vcpkg-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\vcpkg-cache
-          key: vcpkg-arm64-release-v1
+          key: vcpkg-arm64-static-release-v1
 
       - name: Install dependencies with vcpkg
         shell: pwsh
@@ -42,8 +42,21 @@ jobs:
           VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}\vcpkg-cache
         run: |
           New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-          & "$env:WX_VCPKG\vcpkg.exe" install --triplet arm64-windows-release --overlay-triplets="$env:RUNNER_TEMP\triplets" `
-            protobuf openssl curl libxml2 sqlite3 jsoncpp liblzma zlib libiconv mp3lame libplist libimobiledevice wtl
+          $baseline = (git -C $env:WX_VCPKG rev-parse HEAD).Trim()
+          $mdir = "$env:RUNNER_TEMP\vcpkg-manifest"
+          New-Item -ItemType Directory -Force $mdir | Out-Null
+          # The sources were written against protobuf 3.x (newer protobuf removed APIs such as stubs/strutil.h), so pin it.
+          @"
+          {
+            "name": "wechatexporter-arm64-deps",
+            "version": "1",
+            "builtin-baseline": "$baseline",
+            "dependencies": [ "protobuf", "openssl", "curl", "libxml2", "sqlite3", "jsoncpp", "liblzma", "zlib", "libiconv", "mp3lame", "libplist", "libimobiledevice", "wtl" ],
+            "overrides": [ { "name": "protobuf", "version": "3.21.12" } ]
+          }
+          "@ | Set-Content "$mdir\vcpkg.json"
+          & "$env:WX_VCPKG\vcpkg.exe" install --triplet arm64-windows-static-release --overlay-triplets="$env:RUNNER_TEMP\triplets" `
+            --x-manifest-root="$mdir" --x-install-root="$env:RUNNER_TEMP\vcpkg-installed"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Save vcpkg binary cache
@@ -51,7 +64,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}\vcpkg-cache
-          key: vcpkg-arm64-release-v1
+          key: vcpkg-arm64-static-release-v1
 
       - name: Set up the MSVC ARM64 environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -99,14 +112,14 @@ jobs:
       - name: Stage the ARM64 libraries where the Visual Studio projects expect them
         shell: pwsh
         run: |
-          $inst = "$env:WX_VCPKG\installed\arm64-windows-release"
+          $inst = "$env:RUNNER_TEMP\vcpkg-installed\arm64-windows-static-release"
           $dst = "releases\windows-libs"
           New-Item -ItemType Directory -Force "$dst\include\silk", "$dst\include\opencore-amrnb", "$dst\arm64\rel\lib", "$dst\arm64\rel\bin" | Out-Null
           Copy-Item "$inst\include\*" "$dst\include" -Recurse -Force
           # vcpkg installs the libxml2 headers one folder deeper (include\libxml2\libxml)
           if (Test-Path "$inst\include\libxml2") { Copy-Item "$inst\include\libxml2\*" "$dst\include" -Recurse -Force }
           Copy-Item "$inst\lib\*.lib" "$dst\arm64\rel\lib" -Force
-          Copy-Item "$inst\bin\*.dll" "$dst\arm64\rel\bin" -Force
+          if (Test-Path "$inst\bin") { Copy-Item "$inst\bin\*.dll" "$dst\arm64\rel\bin" -Force -ErrorAction SilentlyContinue }
           Copy-Item "$env:RUNNER_TEMP\silk-obj\SKP_Silk_FIX.lib", "$env:RUNNER_TEMP\amr-obj\opencore-amrnb.lib" "$dst\arm64\rel\lib" -Force
           Copy-Item "$env:RUNNER_TEMP\amr\amrnb\interf_dec.h" "$dst\include\opencore-amrnb" -Force
           Copy-Item "$env:RUNNER_TEMP\silk\interface\*.h", "$env:RUNNER_TEMP\silk\src\*.h" "$dst\include\silk" -Force
