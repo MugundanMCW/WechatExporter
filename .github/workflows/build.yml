@@ -123,14 +123,15 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\silk-obj\SKP_Silk_FIX.lib", "$env:RUNNER_TEMP\amr-obj\opencore-amrnb.lib" "$dst\arm64\rel\lib" -Force
           Copy-Item "$env:RUNNER_TEMP\amr\amrnb\interf_dec.h" "$dst\include\opencore-amrnb" -Force
           Copy-Item "$env:RUNNER_TEMP\silk\interface\*.h", "$env:RUNNER_TEMP\silk\src\*.h" "$dst\include\silk" -Force
-          $libs = (Get-ChildItem "$dst\arm64\rel\lib" -Filter *.lib | ForEach-Object Name) -join '%3B'
-          "WX_ARM64_LIBS=$libs" >> $env:GITHUB_ENV
+          $libs = (Get-ChildItem "$dst\arm64\rel\lib" -Filter *.lib | ForEach-Object Name) -join ';'
+          # A real MSBuild list: passing it with /p: would be split or quoted as one token
+          "<Project><PropertyGroup><WxArm64Libs>$libs</WxArm64Libs></PropertyGroup></Project>" | Set-Content vcproject\Directory.Build.props
 
       - name: Build WechatExporter (ARM64)
         shell: pwsh
         run: |
           msbuild vcproject\WechatExporter.sln /m /p:Configuration=Release /p:Platform=ARM64 `
-            /p:WindowsTargetPlatformVersion=10.0 "/p:WxArm64Libs=$env:WX_ARM64_LIBS"
+            /p:WindowsTargetPlatformVersion=10.0
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Upload build output
