@@ -1,0 +1,93 @@
+name: Windows ARM64 build
+
+on:
+  push:
+    branches: [ main, windows-arm64-ci ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-arm64:
+    name: build (Windows ARM64)
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP\vcpkg"
+          & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          "VCPKG_ROOT=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
+          # Release-only, dynamic-library triplet for ARM64 (the x64 build uses the same dynamic layout)
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\triplets" | Out-Null
+          @"
+          set(VCPKG_TARGET_ARCHITECTURE arm64)
+          set(VCPKG_CRT_LINKAGE dynamic)
+          set(VCPKG_LIBRARY_LINKAGE dynamic)
+          set(VCPKG_BUILD_TYPE release)
+          "@ | Set-Content "$env:RUNNER_TEMP\triplets\arm64-windows-release.cmake"
+
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\vcpkg-cache
+          key: vcpkg-arm64-release-${{ hashFiles('.github/workflows/build.yml') }}
+
+      - name: Install dependencies with vcpkg
+        shell: pwsh
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}\vcpkg-cache
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet arm64-windows-release --overlay-triplets="$env:RUNNER_TEMP\triplets" `
+            protobuf openssl curl libxml2 sqlite3 jsoncpp liblzma zlib libiconv mp3lame opencore-amr libplist libimobiledevice wtl
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Set up the MSVC ARM64 environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: arm64
+
+      - name: Build the SILK audio decoder library for ARM64
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/collects/silk.git "$env:RUNNER_TEMP\silk"
+          $proj = "$env:RUNNER_TEMP\silk\src\Silk_FIX.vcxproj"
+          $srcs = Select-String -Path $proj -Pattern '<ClCompile Include="([^"]+)"' | ForEach-Object { Join-Path (Split-Path $proj) $_.Matches[0].Groups[1].Value }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\silk-obj" | Out-Null
+          Push-Location "$env:RUNNER_TEMP\silk-obj"
+          cl /nologo /c /O2 /MT /DNDEBUG /D_CRT_SECURE_NO_WARNINGS /I"$env:RUNNER_TEMP\silk\interface" /I"$env:RUNNER_TEMP\silk\src" $srcs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          lib /nologo /OUT:SKP_Silk_FIX.lib *.obj
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Pop-Location
+
+      - name: Stage the ARM64 libraries where the Visual Studio projects expect them
+        shell: pwsh
+        run: |
+          $inst = "$env:VCPKG_ROOT\installed\arm64-windows-release"
+          $dst = "releases\windows-libs"
+          New-Item -ItemType Directory -Force "$dst\include\silk", "$dst\arm64\rel\lib", "$dst\arm64\rel\bin" | Out-Null
+          Copy-Item "$inst\include\*" "$dst\include" -Recurse -Force
+          Copy-Item "$inst\lib\*.lib" "$dst\arm64\rel\lib" -Force
+          Copy-Item "$inst\bin\*.dll" "$dst\arm64\rel\bin" -Force
+          Copy-Item "$env:RUNNER_TEMP\silk-obj\SKP_Silk_FIX.lib" "$dst\arm64\rel\lib" -Force
+          Copy-Item "$env:RUNNER_TEMP\silk\interface\*.h", "$env:RUNNER_TEMP\silk\src\*.h" "$dst\include\silk" -Force
+          $libs = (Get-ChildItem "$dst\arm64\rel\lib" -Filter *.lib | ForEach-Object Name) -join ';'
+          "WX_ARM64_LIBS=$libs" >> $env:GITHUB_ENV
+
+      - name: Build WechatExporter (ARM64)
+        shell: pwsh
+        run: |
+          msbuild vcproject\WechatExporter.sln /m /p:Configuration=Release /p:Platform=ARM64 `
+            /p:WindowsTargetPlatformVersion=10.0 "/p:WxArm64Libs=$env:WX_ARM64_LIBS"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: WechatExporter-windows-arm64
+          path: vcproject/ARM64/Release/
+          if-no-files-found: warn
