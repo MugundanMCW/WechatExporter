@@ -471,4 +471,4 @@ xcopy "$(ProjectDir)..\releases\windows-libs\arm64\rel\bin\*.dll"  "$(OutDir)Dll
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
-</Project>
+</Project>
