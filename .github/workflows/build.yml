@@ -108,7 +108,7 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\silk-obj\SKP_Silk_FIX.lib", "$env:RUNNER_TEMP\amr-obj\opencore-amrnb.lib" "$dst\arm64\rel\lib" -Force
           Copy-Item "$env:RUNNER_TEMP\amr\amrnb\interf_dec.h" "$dst\include\opencore-amrnb" -Force
           Copy-Item "$env:RUNNER_TEMP\silk\interface\*.h", "$env:RUNNER_TEMP\silk\src\*.h" "$dst\include\silk" -Force
-          $libs = (Get-ChildItem "$dst\arm64\rel\lib" -Filter *.lib | ForEach-Object Name) -join ';'
+          $libs = (Get-ChildItem "$dst\arm64\rel\lib" -Filter *.lib | ForEach-Object Name) -join '%3B'
           "WX_ARM64_LIBS=$libs" >> $env:GITHUB_ENV
 
       - name: Build WechatExporter (ARM64)
