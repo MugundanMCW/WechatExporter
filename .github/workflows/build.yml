@@ -19,7 +19,7 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/microsoft/vcpkg.git "$env:RUNNER_TEMP\vcpkg"
           & "$env:RUNNER_TEMP\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
-          "VCPKG_ROOT=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
+          "WX_VCPKG=$env:RUNNER_TEMP\vcpkg" >> $env:GITHUB_ENV
           # Release-only, dynamic-library triplet for ARM64 (the x64 build uses the same dynamic layout)
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\triplets" | Out-Null
           @"
@@ -29,11 +29,12 @@ jobs:
           set(VCPKG_BUILD_TYPE release)
           "@ | Set-Content "$env:RUNNER_TEMP\triplets\arm64-windows-release.cmake"
 
-      - name: Cache vcpkg binaries
-        uses: actions/cache@v4
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\vcpkg-cache
-          key: vcpkg-arm64-release-${{ hashFiles('.github/workflows/build.yml') }}
+          key: vcpkg-arm64-release-v1
 
       - name: Install dependencies with vcpkg
         shell: pwsh
@@ -41,9 +42,16 @@ jobs:
           VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}\vcpkg-cache
         run: |
           New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-          & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet arm64-windows-release --overlay-triplets="$env:RUNNER_TEMP\triplets" `
+          & "$env:WX_VCPKG\vcpkg.exe" install --triplet arm64-windows-release --overlay-triplets="$env:RUNNER_TEMP\triplets" `
             protobuf openssl curl libxml2 sqlite3 jsoncpp liblzma zlib libiconv mp3lame libplist libimobiledevice wtl
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Save vcpkg binary cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}\vcpkg-cache
+          key: vcpkg-arm64-release-v1
 
       - name: Set up the MSVC ARM64 environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -91,7 +99,7 @@ jobs:
       - name: Stage the ARM64 libraries where the Visual Studio projects expect them
         shell: pwsh
         run: |
-          $inst = "$env:VCPKG_ROOT\installed\arm64-windows-release"
+          $inst = "$env:WX_VCPKG\installed\arm64-windows-release"
           $dst = "releases\windows-libs"
           New-Item -ItemType Directory -Force "$dst\include\silk", "$dst\include\opencore-amrnb", "$dst\arm64\rel\lib", "$dst\arm64\rel\bin" | Out-Null
           Copy-Item "$inst\include\*" "$dst\include" -Recurse -Force
