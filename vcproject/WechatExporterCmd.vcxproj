@@ -228,7 +228,7 @@ xcopy "$(ProjectDir)..\releases\windows-libs\x64\rel\bin\*.dll"  "$(OutDir)Dlls\
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>Shell32.lib;Ws2_32.lib;Wldap32.lib;Version.lib;Crypt32.lib;Urlmon.lib;Rpcrt4.lib;SKP_Silk_FIX.lib;$(WxArm64Libs);%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Shell32.lib;Ws2_32.lib;Wldap32.lib;Version.lib;Crypt32.lib;Urlmon.lib;Rpcrt4.lib;Bcrypt.lib;Iphlpapi.lib;Secur32.lib;SKP_Silk_FIX.lib;$(WxArm64Libs);%(AdditionalDependencies)</AdditionalDependencies>
       <DelayLoadDLLs>libcrypto-3-arm64.dll;libssl-3-arm64.dll;libimobiledevice-1.0.dll;libplist-2.0.dll;libmp3lame.dll;iconv-2.dll;lzma.dll</DelayLoadDLLs>
     </Link>
     <PostBuildEvent>
@@ -298,7 +298,7 @@ xcopy "$(ProjectDir)..\releases\windows-libs\x64\dbg\bin\*.pdb"  "$(OutDir)Dlls\
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>Shell32.lib;Ws2_32.lib;Wldap32.lib;Version.lib;Crypt32.lib;Urlmon.lib;Rpcrt4.lib;SKP_Silk_FIX.lib;$(WxArm64Libs);%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>Shell32.lib;Ws2_32.lib;Wldap32.lib;Version.lib;Crypt32.lib;Urlmon.lib;Rpcrt4.lib;Bcrypt.lib;Iphlpapi.lib;Secur32.lib;SKP_Silk_FIX.lib;$(WxArm64Libs);%(AdditionalDependencies)</AdditionalDependencies>
       <DelayLoadDLLs>libcrypto-3-arm64.dll;libssl-3-arm64.dll;libimobiledevice-1.0.dll;libplist-2.0.dll;libmp3lame.dll;iconv-2.dll;lzmad.dll</DelayLoadDLLs>
     </Link>
     <PostBuildEvent>
