@@ -103,6 +103,8 @@ jobs:
           $dst = "releases\windows-libs"
           New-Item -ItemType Directory -Force "$dst\include\silk", "$dst\include\opencore-amrnb", "$dst\arm64\rel\lib", "$dst\arm64\rel\bin" | Out-Null
           Copy-Item "$inst\include\*" "$dst\include" -Recurse -Force
+          # vcpkg installs the libxml2 headers one folder deeper (include\libxml2\libxml)
+          if (Test-Path "$inst\include\libxml2") { Copy-Item "$inst\include\libxml2\*" "$dst\include" -Recurse -Force }
           Copy-Item "$inst\lib\*.lib" "$dst\arm64\rel\lib" -Force
           Copy-Item "$inst\bin\*.dll" "$dst\arm64\rel\bin" -Force
           Copy-Item "$env:RUNNER_TEMP\silk-obj\SKP_Silk_FIX.lib", "$env:RUNNER_TEMP\amr-obj\opencore-amrnb.lib" "$dst\arm64\rel\lib" -Force
