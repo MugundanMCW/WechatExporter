@@ -42,7 +42,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
           & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet arm64-windows-release --overlay-triplets="$env:RUNNER_TEMP\triplets" `
-            protobuf openssl curl libxml2 sqlite3 jsoncpp liblzma zlib libiconv mp3lame opencore-amr libplist libimobiledevice wtl
+            protobuf openssl curl libxml2 sqlite3 jsoncpp liblzma zlib libiconv mp3lame libplist libimobiledevice wtl
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Set up the MSVC ARM64 environment
@@ -64,16 +64,41 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Pop-Location
 
+      - name: Build the opencore-amrnb decoder library for ARM64
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/BelledonneCommunications/opencore-amr.git "$env:RUNNER_TEMP\amr"
+          $amr = "$env:RUNNER_TEMP\amr"
+          $base = "$amr\opencore\codecs_v2\audio\gsm_amr"
+          $mk = Get-Content "$amr\amrnb\Makefile.am"
+          $srcs = @("$amr\amrnb\wrapper.cpp")
+          foreach ($l in $mk) {
+            if ($l -match '^\s*\$\((DEC|COMMON)_SRC_DIR\)/(\w+\.cpp)') {
+              $dir = if ($Matches[1] -eq 'DEC') { "$base\amr_nb\dec\src" } else { "$base\amr_nb\common\src" }
+              $srcs += "$dir\$($Matches[2])"
+            }
+          }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\amr-obj" | Out-Null
+          Push-Location "$env:RUNNER_TEMP\amr-obj"
+          cl /nologo /c /O2 /MT /EHsc /DNDEBUG /DDISABLE_AMRNB_ENCODER `
+            /I"$amr\oscl" /I"$base\amr_nb\dec\src" /I"$base\amr_nb\common\include" /I"$base\amr_nb\dec\include" `
+            /I"$base\common\dec\include" /I"$base\amr_nb\enc\src" /I"$amr\amrnb" $srcs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          lib /nologo /OUT:opencore-amrnb.lib *.obj
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Pop-Location
+
       - name: Stage the ARM64 libraries where the Visual Studio projects expect them
         shell: pwsh
         run: |
           $inst = "$env:VCPKG_ROOT\installed\arm64-windows-release"
           $dst = "releases\windows-libs"
-          New-Item -ItemType Directory -Force "$dst\include\silk", "$dst\arm64\rel\lib", "$dst\arm64\rel\bin" | Out-Null
+          New-Item -ItemType Directory -Force "$dst\include\silk", "$dst\include\opencore-amrnb", "$dst\arm64\rel\lib", "$dst\arm64\rel\bin" | Out-Null
           Copy-Item "$inst\include\*" "$dst\include" -Recurse -Force
           Copy-Item "$inst\lib\*.lib" "$dst\arm64\rel\lib" -Force
           Copy-Item "$inst\bin\*.dll" "$dst\arm64\rel\bin" -Force
-          Copy-Item "$env:RUNNER_TEMP\silk-obj\SKP_Silk_FIX.lib" "$dst\arm64\rel\lib" -Force
+          Copy-Item "$env:RUNNER_TEMP\silk-obj\SKP_Silk_FIX.lib", "$env:RUNNER_TEMP\amr-obj\opencore-amrnb.lib" "$dst\arm64\rel\lib" -Force
+          Copy-Item "$env:RUNNER_TEMP\amr\amrnb\interf_dec.h" "$dst\include\opencore-amrnb" -Force
           Copy-Item "$env:RUNNER_TEMP\silk\interface\*.h", "$env:RUNNER_TEMP\silk\src\*.h" "$dst\include\silk" -Force
           $libs = (Get-ChildItem "$dst\arm64\rel\lib" -Filter *.lib | ForEach-Object Name) -join ';'
           "WX_ARM64_LIBS=$libs" >> $env:GITHUB_ENV
